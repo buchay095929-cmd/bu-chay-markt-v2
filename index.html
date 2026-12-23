@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#15803d" />
+  <title>BU CHAY MARKT V2 POS</title>
+  <style>
+    :root { --g: #15803d; --g2: #166534; --bg: #f0fdf4; --card: #fff; --line: #bbf7d0; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #0f172a; }
+    header { background: var(--g); color: #fff; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    select, button { border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
+    .wrap { max-width: 1100px; margin: 16px auto; padding: 0 12px; display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
+    @media (max-width: 820px) { .wrap { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+    .item { border: 1px solid #dcfce7; border-radius: 10px; padding: 10px; background: #fafffa; display: flex; flex-direction: column; gap: 6px; }
+    .item button { background: var(--g); color: #fff; font-weight: 600; }
+    .item button:hover { background: var(--g2); }
+    .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed #e2e8f0; font-size: 14px; }
+    .total { font-size: 20px; font-weight: 700; color: var(--g2); margin: 12px 0; }
+    .checkout { width: 100%; background: var(--g); color: #fff; padding: 12px; font-size: 16px; font-weight: 700; }
+    .muted { color: #64748b; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>BU CHAY MARKT V2</strong>
+      <span class="muted" style="color:#dcfce7"> · POS &amp; HQ</span>
+    </div>
+    <div class="controls">
+      <select id="lang">
+        <option value="my">မြန်မာ (Unicode)</option>
+        <option value="zh" selected>中文</option>
+        <option value="en">English</option>
+      </select>
+      <select id="currency">
+        <option value="MMK">MMK (Ks)</option>
+        <option value="MYR">MYR (RM)</option>
+        <option value="USD">USD ($)</option>
+      </select>
+      <select id="priceType">
+        <option value="retail">零售 / Retail</option>
+        <option value="wholesale">批发 / Wholesale</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h3 id="titleProducts" style="margin-top:0">商品列表</h3>
+      <div id="products" class="grid"></div>
+    </section>
+    <section class="card">
+      <h3 id="titleCart" style="margin-top:0">收银台</h3>
+      <div id="cart"></div>
+      <div class="total" id="total">合计：0</div>
+      <button class="checkout" id="btnCheckout">确认收银 / Checkout</button>
+      <pre id="receipt" class="muted" style="white-space:pre-wrap;margin-top:12px"></pre>
+    </section>
+  </main>
+
+  <script>
+    const RATES = { MMK: 1, MYR: 0.0021, USD: 0.00048 }; // 示例汇率，上线前请改为实时快照
+    const SYM = { MMK: 'Ks', MYR: 'RM', USD: '$' };
+    const TEXT = {
+      zh: { prod: '商品列表', cart: '收银台', add: '加入', total: '合计', pay: '确认收银', empty: '购物车为空' },
+      en: { prod: 'Products', cart: 'Checkout', add: 'Add', total: 'Total', pay: 'Complete Sale', empty: 'Cart is empty' },
+      my: { prod: 'ကုန်ပစ္စည်းများ', cart: 'ငွေရှင်းကောင်တာ', add: 'ထည့်ရန်', total: 'စုစုပေါင်း', pay: 'အရောင်းအတည်ပြု', empty: 'ခြင်းတောင်းထဲတွင် မရှိပါ' }
+    };
+    const ITEMS = [
+      { id: 1, sku: 'RICE-5KG', my: 'ဆန် ၅ ကီလို', zh: '大米 5kg', en: 'Rice 5kg', retail: 12000, wholesale: 10800 },
+      { id: 2, sku: 'OIL-1L', my: 'ဆီ ၁ လီတာ', zh: '食用油 1L', en: 'Cooking Oil 1L', retail: 6500, wholesale: 5900 },
+      { id: 3, sku: 'NOODLE-PK', my: 'ခေါက်ဆွဲထုပ်', zh: '方便面箱/包', en: 'Noodles Pack', retail: 1500, wholesale: 1250 }
+    ];
+    const cart = new Map();
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (mmk, cur) => {
+      const val = mmk * RATES[cur];
+      return cur === 'MMK' ? `${Math.round(val).toLocaleString()} ${SYM[cur]}` : `${SYM[cur]} ${val.toFixed(2)}`;
+    };
+
+    function render() {
+      const lang = $('lang').value, cur = $('currency').value, pt = $('priceType').value, t = TEXT[lang];
+      $('titleProducts').textContent = t.prod;
+      $('titleCart').textContent = t.cart;
+      $('btnCheckout').textContent = t.pay;
+
+      $('products').innerHTML = ITEMS.map(p => `
+        <div class="item">
+          <strong>${p[lang]}</strong>
+          <span class="muted">${p.sku}</span>
+          <div>${fmt(p[pt], cur)}</div>
+          <button onclick="addItem(${p.id})">${t.add}</button>
+        </div>
+      `).join('');
+
+      let sum = 0, html = '';
+      for (const [id, qty] of cart.entries()) {
+        const p = ITEMS.find(x => x.id === id);
+        const line = p[pt] * qty;
+        sum += line;
+        html += `<div class="cart-row"><span>${p[lang]} × ${qty}</span><span>${fmt(line, cur)}</span></div>`;
+      }
+      $('cart').innerHTML = html || `<div class="muted">${t.empty}</div>`;
+      $('total').textContent = `${t.total}：${fmt(sum, cur)}`;
+    }
+
+    window.addItem = (id) => { cart.set(id, (cart.get(id) || 0) + 1); render(); };
+    $('btnCheckout').onclick = () => {
+      if (!cart.size) return;
+      const cur = $('currency').value, pt = $('priceType').value;
+      const lines = [...cart.entries()].map(([id, qty]) => {
+        const p = ITEMS.find(x => x.id === id);
+        return `- ${p.sku} x${qty} (${pt}) @ rate ${RATES[cur]}`;
+      });
+      $('receipt').textContent = `RECEIPT (${cur})\n` + lines.join('\n');
+      cart.clear();
+      render();
+    };
+    ['lang', 'currency', 'priceType'].forEach(id => $(id).onchange = render);
+    render();
+  </script>
+</body>
+</html>
